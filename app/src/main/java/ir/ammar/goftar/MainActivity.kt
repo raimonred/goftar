@@ -1,0 +1,634 @@
+package ir.ammar.goftar
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import kotlin.math.abs
+import kotlin.math.max
+
+private val BG = 0xFF0A1626.toInt()
+private val CARD = 0xFF12263F.toInt()
+private val CARD2 = 0xFF17334F.toInt()
+private val TEAL = 0xFF35E0C8.toInt()
+private val MUTED = 0xFF9FB3C8.toInt()
+
+/** Simple live waveform bars. */
+class WaveformView(context: android.content.Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = TEAL
+        strokeWidth = 5f
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val levels = FloatArray(36) { 0.08f }
+    private var index = 0
+
+    fun pushLevel(level: Float) {
+        levels[index % levels.size] = level.coerceIn(0.05f, 1f)
+        index++
+        postInvalidate()
+    }
+
+    fun reset() {
+        levels.fill(0.08f)
+        postInvalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val step = w / levels.size
+        for (i in levels.indices) {
+            val level = levels[(index + i) % levels.size]
+            val barH = max(6f, level * h * 0.92f)
+            val x = step * i + step / 2
+            canvas.drawLine(x, (h - barH) / 2, x, (h + barH) / 2, paint)
+        }
+    }
+}
+
+class MainActivity : Activity() {
+    private lateinit var langButton: Button
+    private lateinit var recordButton: Button
+    private lateinit var statusText: TextView
+    private lateinit var waveform: WaveformView
+    private lateinit var textBox: EditText
+    private lateinit var progress: ProgressBar
+
+    @Volatile private var recording = false
+    @Volatile private var fileBusy = false
+    @Volatile private var fileCancelled = false
+    private var baseText = "" // text before current dictation/file result
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = BG
+        setContentView(buildUi())
+        updateLangButton()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
+    }
+
+    // ---------- UI ----------
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun label(text: String, size: Float = 15f, color: Int = Color.WHITE, bold: Boolean = false) =
+        TextView(this).apply {
+            this.text = text
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundedBg(CARD, dp(18).toFloat())
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) }
+    }
+
+    private fun actionButton(text: String, primary: Boolean = false): Button = Button(this).apply {
+        this.text = text
+        textSize = 16f
+        setTextColor(if (primary) 0xFF06231F.toInt() else Color.WHITE)
+        background = roundedBg(if (primary) TEAL else CARD2, dp(14).toFloat())
+        minHeight = dp(54)
+        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { marginStart = dp(4); marginEnd = dp(4) }
+    }
+
+    private fun buildUi(): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+            setPadding(dp(16), dp(14), dp(16), dp(20))
+        }
+
+        // Header: name + version + language
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        val titleBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleBox.addView(label("🎙 گفتار", 26f, TEAL, bold = true))
+        titleBox.addView(label("نسخه ۱٫۰ • تبدیل گفتار به متن، آفلاین", 13f, MUTED))
+        header.addView(titleBox)
+        langButton = Button(this).apply {
+            textSize = 15f
+            setTextColor(TEAL)
+            background = roundedBg(CARD, dp(12).toFloat())
+            setOnClickListener {
+                val next = if (Prefs.lang(this@MainActivity) == "fa") "en" else "fa"
+                Prefs.setLang(this@MainActivity, next)
+                updateLangButton()
+            }
+        }
+        header.addView(langButton)
+        root.addView(header)
+
+        // Record card
+        val recordCard = card()
+        waveform = WaveformView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64)
+            )
+        }
+        recordCard.addView(waveform)
+        recordButton = Button(this).apply {
+            text = "🎤 شروع ضبط"
+            textSize = 20f
+            setTextColor(0xFF06231F.toInt())
+            background = roundedBg(TEAL, dp(28).toFloat())
+            minHeight = dp(64)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+            setOnClickListener { toggleRecording() }
+        }
+        recordCard.addView(recordButton)
+        statusText = label("برای شروع، دکمه ضبط را بزن و صحبت کن.", 14f, MUTED).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        recordCard.addView(statusText)
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        recordCard.addView(progress)
+        root.addView(recordCard)
+
+        // File / video row
+        val fileRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        fileRow.addView(actionButton("🎵 فایل صوتی").apply {
+            setOnClickListener { pickFile("audio/*") }
+        })
+        fileRow.addView(actionButton("🎬 ویدیو").apply {
+            setOnClickListener { pickFile("video/*") }
+        })
+        root.addView(fileRow)
+
+        // Live captions / floating typing
+        root.addView(label("متن زنده روی برنامه‌های دیگر", 15f, MUTED, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        })
+        val overlayRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
+        overlayRow.addView(actionButton("📺 صدای گوشی\nویدیو، پادکست و ویس").apply {
+            textSize = 14f
+            setOnClickListener { startCaptionsFlow() }
+        })
+        overlayRow.addView(actionButton("⌨️ تایپ شناور\nتایپ در برنامه‌ها").apply {
+            textSize = 14f
+            setOnClickListener { startBubbleFlow() }
+        })
+        root.addView(overlayRow)
+        root.addView(label("آموزش استفاده از گفتار ›", 15f, TEAL).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(12))
+            setOnClickListener { showHelp() }
+        })
+
+        // Text box
+        val textCard = card()
+        textCard.addView(label("متن گفتار", 16f, Color.WHITE, bold = true))
+        textBox = EditText(this).apply {
+            hint = "متن رو اینجا می‌بینی…"
+            setHintTextColor(MUTED)
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 6
+            background = null
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        textCard.addView(textBox)
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        btnRow.addView(actionButton("ذخیره").apply { setOnClickListener { saveText() } })
+        btnRow.addView(actionButton("ارسال").apply { setOnClickListener { shareText() } })
+        btnRow.addView(actionButton("کپی").apply { setOnClickListener { copyText() } })
+        textCard.addView(btnRow)
+        root.addView(textCard)
+
+        root.addView(label(
+            "همه‌چیز روی خود گوشی انجام می‌شود؛ این برنامه مجوز اینترنت ندارد و صدایت جایی فرستاده نمی‌شود.",
+            13f, MUTED
+        ).apply { gravity = Gravity.CENTER })
+
+        return ScrollView(this).apply {
+            setBackgroundColor(BG)
+            addView(root)
+        }
+    }
+
+    private fun updateLangButton() {
+        langButton.text = if (Prefs.lang(this) == "fa") "فارسی · fa ▾" else "English · en ▾"
+    }
+
+    private fun toast(msg: String) =
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+
+    private fun setStatus(msg: String) = runOnUiThread { statusText.text = msg }
+
+    // ---------- Mic dictation ----------
+    private fun toggleRecording() {
+        if (recording) {
+            recording = false
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+            return
+        }
+        if (!AsrEngine.acquire()) {
+            toast("تشخیص گفتار دیگری در حال اجراست (متن زنده یا تایپ شناور را ببند)")
+            return
+        }
+        recording = true
+        baseText = textBox.text.toString().trim()
+        recordButton.text = "⏹ توقف ضبط"
+        recordButton.background = roundedBg(0xFFE05252.toInt(), dp(28).toFloat())
+        setStatus("در حال گوش دادن… صحبت کن")
+        Thread { runMic() }.start()
+    }
+
+    private fun runMic() {
+        var recorder: AudioRecord? = null
+        var session: LiveSession? = null
+        try {
+            val minBuf = AudioRecord.getMinBufferSize(
+                16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT
+            )
+            recorder = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT,
+                max(minBuf, 16000 * 4)
+            )
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                throw IllegalStateException("میکروفون آماده نشد")
+            }
+            setStatus("در حال آماده‌سازی مدل گفتار…")
+            session = LiveSession(this, Prefs.lang(this)) { committed, partial ->
+                runOnUiThread {
+                    val live = (committed + " " + partial).trim()
+                    textBox.setText(
+                        if (baseText.isEmpty()) live else "$baseText\n$live"
+                    )
+                    textBox.setSelection(textBox.text.length)
+                }
+            }
+            setStatus("در حال گوش دادن… صحبت کن")
+            recorder.startRecording()
+            val buf = FloatArray(1600)
+            while (recording) {
+                val n = recorder.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING)
+                if (n > 0) {
+                    val chunk = if (n == buf.size) buf else buf.copyOf(n)
+                    var peak = 0f
+                    for (s in chunk) peak = max(peak, abs(s))
+                    waveform.pushLevel(peak * 1.6f)
+                    session.push(chunk)
+                } else if (n < 0) break
+            }
+            val finalText = session.finish()
+            runOnUiThread {
+                if (finalText.isBlank() && baseText.isEmpty()) {
+                    setStatus("گفتاری تشخیص داده نشد؛ نزدیک‌تر صحبت کن یا زبان را چک کن.")
+                } else {
+                    setStatus("تمام شد ✅ می‌توانی متن را ویرایش، کپی یا ذخیره کنی.")
+                }
+            }
+        } catch (e: Exception) {
+            runOnUiThread {
+                setStatus("خطا: ${e.message}")
+                toast("خطا در ضبط: ${e.message}")
+            }
+        } finally {
+            try { recorder?.stop() } catch (_: Exception) {}
+            recorder?.release()
+            session?.close()
+            AsrEngine.release()
+            recording = false
+            runOnUiThread {
+                recordButton.text = "🎤 شروع ضبط"
+                recordButton.background = roundedBg(TEAL, dp(28).toFloat())
+                waveform.reset()
+            }
+        }
+    }
+
+    // ---------- File transcription ----------
+    private fun pickFile(mime: String) {
+        if (fileBusy || recording) {
+            toast("اول کار فعلی را تمام کن")
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+        }
+        startActivityForResult(intent, 2)
+    }
+
+    private fun transcribeFile(uri: Uri) {
+        if (!AsrEngine.acquire()) {
+            toast("تشخیص گفتار دیگری در حال اجراست")
+            return
+        }
+        fileBusy = true
+        fileCancelled = false
+        baseText = textBox.text.toString().trim()
+        progress.visibility = View.VISIBLE
+        progress.progress = 0
+        setStatus("در حال آماده‌سازی مدل گفتار…")
+        Thread {
+            var file = 0L
+            try {
+                val models = AsrEngine.ensureLoaded(this)
+                file = TinyAsr.fileNew(models, Prefs.lang(this))
+                if (file == 0L) throw IllegalStateException(TinyAsr.lastError())
+                val words = mutableListOf<Word>()
+                fun drain() {
+                    while (true) {
+                        val json = TinyAsr.fileNext(file) ?: break
+                        words.addAll(parseWordsJson(json))
+                    }
+                }
+                decodeTo16kMono(
+                    this, uri,
+                    cancelled = { fileCancelled },
+                    onProgress = { p ->
+                        runOnUiThread {
+                            progress.progress = (p * 100).toInt()
+                            setStatus("در حال پیاده‌سازی فایل… ${(p * 100).toInt()}٪")
+                        }
+                    },
+                    onChunk = { pcm ->
+                        TinyAsr.filePush(file, pcm)
+                        drain()
+                    }
+                )
+                TinyAsr.fileFinish(file)
+                drain()
+                val text = LiveText.joinWords(words.map { it.text })
+                runOnUiThread {
+                    if (text.isBlank()) {
+                        setStatus("گفتار قابل‌تشخیصی در این فایل پیدا نشد.")
+                    } else {
+                        textBox.setText(if (baseText.isEmpty()) text else "$baseText\n$text")
+                        setStatus("تمام شد ✅ متن فایل آماده است.")
+                    }
+                }
+            } catch (e: InterruptedException) {
+                setStatus("پیاده‌سازی متوقف شد.")
+            } catch (e: Exception) {
+                runOnUiThread {
+                    setStatus("خطا: ${e.message}")
+                    toast("خطا در پیاده‌سازی فایل: ${e.message}")
+                }
+            } finally {
+                if (file != 0L) TinyAsr.fileFree(file)
+                AsrEngine.release()
+                fileBusy = false
+                runOnUiThread { progress.visibility = View.GONE }
+            }
+        }.start()
+    }
+
+    // ---------- Live captions (phone audio) ----------
+    private fun startCaptionsFlow() {
+        if (!Settings.canDrawOverlays(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("متن زنده صدای گوشی")
+                .setMessage(
+                    "برای نمایش متن روی برنامه‌های دیگر، اول باید اجازه «نمایش روی برنامه‌های دیگر» را به گفتار بدهی.\n\n" +
+                        "بعد از آن، اندروید یک بار اجازه ضبط صدای گوشی را می‌پرسد؛ صدا فقط روی خود گوشی به متن تبدیل می‌شود و جایی فرستاده نمی‌شود.\n\n" +
+                        "نکته: بعضی برنامه‌ها (مثل ویدیوهای دارای قفل) اجازه برداشتن صدا نمی‌دهند و متنی نمی‌آید."
+                )
+                .setPositiveButton("رفتن به تنظیمات") { _, _ ->
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+                .setNegativeButton("انصراف", null)
+                .show()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 3)
+            return
+        }
+        val mpm = getSystemService(MediaProjectionManager::class.java)
+        startActivityForResult(mpm.createScreenCaptureIntent(), 4)
+    }
+
+    // ---------- Floating typing ----------
+    private fun startBubbleFlow() {
+        if (!Settings.canDrawOverlays(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("تایپ شناور")
+                .setMessage(
+                    "یک دکمه میکروفون شناور روی همه برنامه‌ها می‌آید؛ رویش می‌زنی، صحبت می‌کنی و متن آماده می‌شود.\n\n" +
+                        "برای درج خودکار متن در کادر تایپ، دستیار «گفتار» را هم در تنظیمات دسترس‌پذیری روشن کن؛ وگرنه متن کپی می‌شود و خودت پیست می‌کنی.\n\n" +
+                        "اول اجازه «نمایش روی برنامه‌های دیگر» را بده."
+                )
+                .setPositiveButton("رفتن به تنظیمات") { _, _ ->
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+                .setNegativeButton("انصراف", null)
+                .show()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 5)
+            return
+        }
+        startForegroundService(Intent(this, BubbleService::class.java))
+        if (!InsertAccessibilityService.isEnabled(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("دکمه شناور آمد 🎤")
+                .setMessage(
+                    "روی دکمه شناور بزن و صحبت کن؛ دوباره بزن تا متن آماده شود. نگه داشتن دکمه آن را می‌بندد.\n\n" +
+                        "برای اینکه متن خودش داخل کادر تایپ درج شود، دستیار «گفتار» را در دسترس‌پذیری روشن کن. تا وقتی روشنش نکنی، متن کپی می‌شود."
+                )
+                .setPositiveButton("روشن کردن دستیار") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+                .setNegativeButton("بعداً", null)
+                .show()
+        } else {
+            toast("دکمه شناور آمد؛ رویش بزن و صحبت کن. برای بستن نگهش دار.")
+        }
+    }
+
+    // ---------- Text actions ----------
+    private fun copyText() {
+        val text = textBox.text.toString()
+        if (text.isBlank()) { toast("متنی نیست"); return }
+        getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("goftar", text))
+        toast("کپی شد ✅")
+    }
+
+    private fun shareText() {
+        val text = textBox.text.toString()
+        if (text.isBlank()) { toast("متنی نیست"); return }
+        startActivity(
+            Intent.createChooser(
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }, "ارسال متن"
+            )
+        )
+    }
+
+    private fun saveText() {
+        if (textBox.text.isBlank()) { toast("متنی نیست"); return }
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TITLE, "goftar.txt")
+        }
+        startActivityForResult(intent, 6)
+    }
+
+    private fun showHelp() {
+        AlertDialog.Builder(this)
+            .setTitle("آموزش استفاده از گفتار")
+            .setMessage(
+                "🎤 شروع ضبط: صحبت کن، متن زنده نوشته می‌شود؛ دوباره بزن تا تمام شود.\n\n" +
+                    "🎵 فایل صوتی / 🎬 ویدیو: فایل را انتخاب کن تا گفتارش به متن تبدیل شود.\n\n" +
+                    "📺 صدای گوشی: متن زنده روی ویدیو، پادکست و پیام صوتی برنامه‌های دیگر. نیازمند اجازه نمایش روی برنامه‌ها و اجازه ضبط صدای گوشی است. برای بستن، نوار متن را نگه دار. بعضی برنامه‌ها اجازه برداشتن صدا نمی‌دهند.\n\n" +
+                    "⌨️ تایپ شناور: دکمه میکروفون شناور در همه برنامه‌ها. بزن، صحبت کن، دوباره بزن؛ متن درج یا کپی می‌شود. برای درج خودکار، دستیار گفتار را در دسترس‌پذیری روشن کن. نگه داشتن دکمه آن را می‌بندد.\n\n" +
+                    "زبان را از بالای صفحه بین فارسی و English عوض کن؛ مدل هر دو زبان داخل برنامه است.\n\n" +
+                    "همه‌چیز آفلاین و روی خود گوشی است؛ برنامه مجوز اینترنت ندارد."
+            )
+            .setPositiveButton("فهمیدم", null)
+            .show()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        when (requestCode) {
+            1 -> if (granted) toggleRecording() else toast("بدون اجازه میکروفون ضبط ممکن نیست")
+            3 -> if (granted) startCaptionsFlow() else toast("بدون اجازه میکروفون متن زنده ممکن نیست")
+            5 -> if (granted) startBubbleFlow() else toast("بدون اجازه میکروفون تایپ شناور ممکن نیست")
+        }
+    }
+
+    @Deprecated("startActivityForResult")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            2 -> if (resultCode == RESULT_OK) data?.data?.let { transcribeFile(it) }
+            4 -> {
+                if (resultCode == RESULT_OK && data != null) {
+                    val intent = Intent(this, CaptionService::class.java).apply {
+                        putExtra("resultCode", resultCode)
+                        putExtra("data", data)
+                    }
+                    startForegroundService(intent)
+                    toast("متن زنده روشن شد؛ برو سراغ ویدیو یا پادکست. برای بستن نوار متن را نگه دار.")
+                } else {
+                    toast("اجازه ضبط صدای گوشی داده نشد")
+                }
+            }
+            6 -> if (resultCode == RESULT_OK) {
+                val uri = data?.data ?: return
+                try {
+                    contentResolver.openOutputStream(uri)?.use {
+                        it.write(textBox.text.toString().toByteArray(Charsets.UTF_8))
+                    }
+                    toast("ذخیره شد ✅")
+                } catch (e: Exception) {
+                    toast("خطا در ذخیره: ${e.message}")
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        recording = false
+        fileCancelled = true
+        super.onDestroy()
+    }
+}

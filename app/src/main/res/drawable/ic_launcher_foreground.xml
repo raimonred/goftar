@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Own icon: microphone with sound bars, teal on navy. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#35E0C8"
+        android:pathData="M54,22a9,9 0,0 1,9 9v18a9,9 0,0 1,-18 0V31a9,9 0,0 1,9 -9z" />
+    <path android:strokeColor="#35E0C8" android:strokeWidth="5"
+        android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M38,47a16,16 0,0 0,32 0M54,63v12M42,80h24" />
+    <path android:strokeColor="#7FE8D8" android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M24,44v12M31,39v22M77,39v22M84,44v12" />
+</vector>

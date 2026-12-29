@@ -1,0 +1,19 @@
+# Build outputs
+build/
+app/build/
+.gradle/
+*.apk
+*.aab
+# Signing
+*.keystore
+*.jks
+keystore.properties
+# Local config / IDE
+local.properties
+.idea/
+*.iml
+# OS
+.DS_Store
+# Downloaded / built binaries (see scripts/fetch-assets.sh and native/build-native.sh)
+app/src/main/assets/*.gz
+app/src/main/jniLibs/**/*.so
