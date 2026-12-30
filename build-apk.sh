@@ -25,8 +25,8 @@ echo "==> Linking APK"
   --manifest "$PROJECT_DIR/app/src/main/AndroidManifest.xml" \
   --min-sdk-version 29 \
   --target-sdk-version 34 \
-  --version-code 2 \
-  --version-name 1.1 \
+  --version-code 3 \
+  --version-name 1.2 \
   "$OUT_DIR/compiled.zip"
 
 echo "==> Compiling Kotlin"
