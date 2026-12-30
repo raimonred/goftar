@@ -148,7 +148,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleBox.addView(label("🎙 گفتار", 26f, TEAL, bold = true))
-        titleBox.addView(label("نسخه ۱٫۰ • تبدیل گفتار به متن، آفلاین", 13f, MUTED))
+        titleBox.addView(label("نسخه ۱٫۱ • تبدیل گفتار به متن، آفلاین", 13f, MUTED))
         header.addView(titleBox)
         langButton = Button(this).apply {
             textSize = 15f
@@ -236,6 +236,13 @@ class MainActivity : Activity() {
             setOnClickListener { startBubbleFlow() }
         })
         root.addView(overlayRow)
+        root.addView(label("ساخته‌شده توسط عمار • github.com/raydoominoo-dot/goftar", 13f, TEAL).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(4))
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/raydoominoo-dot/goftar")))
+            }
+        })
         root.addView(label("آموزش استفاده از گفتار ›", 15f, TEAL).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(12))

@@ -5,31 +5,15 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# Toolchain (see README "Build from source"):
-#   JAVA_HOME    -> JDK 17
-#   ANDROID_HOME -> Android SDK with build-tools 34.0.0 + platform android-34
-#   KOTLINC      -> kotlinc launcher (Kotlin 2.x)
-export JAVA_HOME="${JAVA_HOME:?Set JAVA_HOME to a JDK 17 installation}"
+TOOLS_DIR="${TOOLS_DIR:-$PROJECT_DIR/../../tools}"
+export JAVA_HOME="${JAVA_HOME:-$TOOLS_DIR/jdk17}"
 export PATH="$JAVA_HOME/bin:$PATH"
-ANDROID_HOME="${ANDROID_HOME:?Set ANDROID_HOME to your Android SDK}"
-KOTLINC="${KOTLINC:-kotlinc}"
+ANDROID_HOME="${ANDROID_HOME:-$TOOLS_DIR/android-sdk}"
+KOTLINC="${KOTLINC:-$TOOLS_DIR/kotlinc/bin/kotlinc}"
 BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
 OUT_DIR="$PROJECT_DIR/build/manual"
 mkdir -p "$OUT_DIR"
-
-# Model/VAD assets and the native library are binaries, not committed to git.
-for required in \
-  "app/src/main/assets/en-fa.tzf.gz" \
-  "app/src/main/assets/silero_vad.onnx.gz" \
-  "app/src/main/jniLibs/arm64-v8a/libtinyasr_jni.so"; do
-  if [ ! -f "$PROJECT_DIR/$required" ]; then
-    echo "error: missing $required" >&2
-    echo "Run ./scripts/fetch-assets.sh (model + VAD) and" >&2
-    echo "./native/build-native.sh (native library) first; see README." >&2
-    exit 1
-  fi
-done
 
 echo "==> Compiling resources"
 "$BUILD_TOOLS/aapt2" compile --dir "$PROJECT_DIR/app/src/main/res" -o "$OUT_DIR/compiled.zip"
@@ -41,8 +25,8 @@ echo "==> Linking APK"
   --manifest "$PROJECT_DIR/app/src/main/AndroidManifest.xml" \
   --min-sdk-version 29 \
   --target-sdk-version 34 \
-  --version-code 1 \
-  --version-name 1.0 \
+  --version-code 2 \
+  --version-name 1.1 \
   "$OUT_DIR/compiled.zip"
 
 echo "==> Compiling Kotlin"
