@@ -24,12 +24,17 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ArrayAdapter
+import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.abs
 import kotlin.math.max
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val BG = 0xFF0A1626.toInt()
 private val CARD = 0xFF12263F.toInt()
@@ -84,6 +89,7 @@ class MainActivity : Activity() {
     @Volatile private var fileBusy = false
     @Volatile private var fileCancelled = false
     private var baseText = "" // text before current dictation/file result
+    private var lastCues: List<Word> = emptyList() // timed words of last file
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -148,7 +154,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleBox.addView(label("🎙 گفتار", 26f, TEAL, bold = true))
-        titleBox.addView(label("نسخه ۱٫۲ • تبدیل گفتار به متن، آفلاین", 13f, MUTED))
+        titleBox.addView(label("نسخه ۱٫۳٫۱ • تبدیل گفتار به متن، آفلاین", 13f, MUTED))
         header.addView(titleBox)
         langButton = Button(this).apply {
             textSize = 15f
@@ -236,18 +242,26 @@ class MainActivity : Activity() {
             setOnClickListener { startBubbleFlow() }
         })
         root.addView(overlayRow)
-        root.addView(label("ساخته‌شده توسط عمار • github.com/raimonred/goftar", 13f, TEAL).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(4))
-            setOnClickListener {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/raimonred/goftar")))
-            }
-        })
-        root.addView(label("آموزش استفاده از گفتار ›", 15f, TEAL).apply {
+        root.addView(ownerBlock())
+        val linksRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        linksRow.addView(label("آموزش استفاده از گفتار ›", 15f, TEAL).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(12))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { showHelp() }
         })
+        linksRow.addView(label("درباره گفتار ›", 15f, TEAL).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(12))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { showAbout() }
+        })
+        root.addView(linksRow)
 
         // Text box
         val textCard = card()
@@ -275,6 +289,15 @@ class MainActivity : Activity() {
         btnRow.addView(actionButton("ارسال").apply { setOnClickListener { shareText() } })
         btnRow.addView(actionButton("کپی").apply { setOnClickListener { copyText() } })
         textCard.addView(btnRow)
+        val btnRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        btnRow2.addView(actionButton("🎬 زیرنویس SRT").apply { setOnClickListener { exportSrt() } })
+        btnRow2.addView(actionButton("🕘 تاریخچه").apply { setOnClickListener { showHistory() } })
+        textCard.addView(btnRow2)
         root.addView(textCard)
 
         root.addView(label(
@@ -359,8 +382,11 @@ class MainActivity : Activity() {
                     session.push(chunk)
                 } else if (n < 0) break
             }
-            val finalText = session.finish()
+            val rawFinal = session.finish()
+            val finalText = if (Prefs.lang(this) == "fa") FaText.polish(rawFinal) else rawFinal
+            if (finalText.isNotBlank()) History.add(this, "دیکته", finalText)
             runOnUiThread {
+                textBox.setText(if (baseText.isEmpty()) finalText else "$baseText\n$finalText")
                 if (finalText.isBlank() && baseText.isEmpty()) {
                     setStatus("گفتاری تشخیص داده نشد؛ نزدیک‌تر صحبت کن یا زبان را چک کن.")
                 } else {
@@ -439,7 +465,10 @@ class MainActivity : Activity() {
                 )
                 TinyAsr.fileFinish(file)
                 drain()
-                val text = LiveText.joinWords(words.map { it.text })
+                lastCues = words
+                val rawText = LiveText.joinWords(words.map { it.text })
+                val text = if (Prefs.lang(this) == "fa") FaText.polish(rawText) else rawText
+                if (text.isNotBlank()) History.add(this, "فایل", text)
                 runOnUiThread {
                     if (text.isBlank()) {
                         setStatus("گفتار قابل‌تشخیصی در این فایل پیدا نشد.")
@@ -574,6 +603,147 @@ class MainActivity : Activity() {
         startActivityForResult(intent, 6)
     }
 
+    private fun exportSrt() {
+        if (lastCues.isEmpty()) {
+            toast("اول یک فایل صوتی یا ویدیو را پیاده کن تا زیرنویسش ساخته شود")
+            return
+        }
+        val srt = Srt.build(lastCues, Prefs.lang(this) == "fa")
+        AlertDialog.Builder(this)
+            .setTitle("زیرنویس SRT")
+            .setMessage("فایل زیرنویس با تایم‌کد آماده است. ذخیره‌اش کنم یا ارسال؟")
+            .setPositiveButton("ذخیره") { _, _ ->
+                pendingSrt = srt
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/x-subrip"
+                    putExtra(Intent.EXTRA_TITLE, "goftar.srt")
+                }
+                startActivityForResult(intent, 8)
+            }
+            .setNeutralButton("ارسال") { _, _ ->
+                startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "goftar.srt")
+                            putExtra(Intent.EXTRA_TEXT, srt)
+                        }, "ارسال زیرنویس"
+                    )
+                )
+            }
+            .setNegativeButton("انصراف", null)
+            .show()
+    }
+
+    private var pendingSrt: String = ""
+
+    private fun showHistory() {
+        val all = History.load(this)
+        if (all.isEmpty()) { toast("تاریخچه خالی است"); return }
+        val search = EditText(this).apply { hint = "جست‌وجو در تاریخچه…" }
+        val list = ListView(this)
+        val fmt = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US)
+        var shown = all.toList()
+        fun refresh(q: String) {
+            shown = all.filter { q.isBlank() || it.text.contains(q, ignoreCase = true) }
+            list.adapter = ArrayAdapter(
+                this, android.R.layout.simple_list_item_2, android.R.id.text1,
+                shown.map { "${it.source} • ${fmt.format(Date(it.timeMs))}" }
+            ).apply {
+                // second line via custom binding below is skipped; title carries meta
+            }
+            // simple two-line rows
+            list.adapter = object : ArrayAdapter<HistoryEntry>(
+                this, android.R.layout.simple_list_item_2, shown
+            ) {
+                override fun getView(pos: Int, convertView: View?, parent: ViewGroup): View {
+                    val v = super.getView(pos, convertView, parent)
+                    val e = shown[pos]
+                    v.findViewById<TextView>(android.R.id.text1).text =
+                        e.text.replace("\n", " ").take(90)
+                    v.findViewById<TextView>(android.R.id.text2).text =
+                        "${e.source} • ${fmt.format(Date(e.timeMs))}"
+                    return v
+                }
+            }
+        }
+        refresh("")
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = refresh(s?.toString() ?: "")
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            addView(search); addView(list)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("تاریخچه متن‌ها")
+            .setView(box)
+            .setNegativeButton("بستن", null)
+            .setNeutralButton("پاک‌کردن همه") { _, _ ->
+                History.clear(this); toast("تاریخچه پاک شد")
+            }
+            .create()
+        list.setOnItemClickListener { _, _, pos, _ ->
+            textBox.setText(shown[pos].text)
+            textBox.setSelection(textBox.text.length)
+            dialog.dismiss()
+            toast("در کادر متن بارگذاری شد")
+        }
+        list.setOnItemLongClickListener { _, _, pos, _ ->
+            History.remove(this, shown[pos])
+            all.remove(shown[pos])
+            refresh(search.text.toString())
+            toast("حذف شد")
+            true
+        }
+        dialog.show()
+    }
+
+    /** Owner / Github / X block, left-to-right, centered as a block. */
+    private fun ownerBlock(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        setPadding(0, dp(6), 0, dp(2))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        fun line(text: String, url: String? = null) = label(text, 14f, TEAL).apply {
+            gravity = Gravity.START
+            textDirection = View.TEXT_DIRECTION_LTR
+            setPadding(0, dp(2), 0, dp(2))
+            if (url != null) setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
+        }
+        addView(line("Owner : AmmAR"))
+        addView(line("Github : github.com/raimonred/goftar", "https://github.com/raimonred/goftar"))
+        addView(line("X : x.com/raimon_red", "https://x.com/raimon_red"))
+    }
+
+    private fun showAbout() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        box.addView(label(
+            "گفتار، تبدیل گفتار فارسی و انگلیسی به متن است؛ کاملاً آفلاین و روی خود گوشی، بدون نیاز به اینترنت و بدون ارسال صدا به هیچ سروری.",
+            15f, Color.WHITE
+        ).apply { setPadding(0, 0, 0, dp(10)) })
+        box.addView(label("نسخه ۱٫۳٫۱", 14f, MUTED).apply {
+            setPadding(0, 0, 0, dp(6))
+        })
+        box.addView(ownerBlock())
+        AlertDialog.Builder(this)
+            .setTitle("درباره گفتار")
+            .setView(box)
+            .setPositiveButton("بستن", null)
+            .show()
+    }
+
     private fun showHelp() {
         AlertDialog.Builder(this)
             .setTitle("آموزش استفاده از گفتار")
@@ -582,6 +752,7 @@ class MainActivity : Activity() {
                     "🎵 فایل صوتی / 🎬 ویدیو: فایل را انتخاب کن تا گفتارش به متن تبدیل شود.\n\n" +
                     "📺 صدای گوشی: متن زنده روی ویدیو، پادکست و پیام صوتی برنامه‌های دیگر. نیازمند اجازه نمایش روی برنامه‌ها و اجازه ضبط صدای گوشی است. برای بستن، نوار متن را نگه دار. بعضی برنامه‌ها اجازه برداشتن صدا نمی‌دهند.\n\n" +
                     "⌨️ تایپ شناور: دکمه میکروفون شناور در همه برنامه‌ها. بزن، صحبت کن، دوباره بزن؛ متن درج یا کپی می‌شود. برای درج خودکار، دستیار گفتار را در دسترس‌پذیری روشن کن. نگه داشتن دکمه آن را می‌بندد.\n\n" +
+                    "🎬 زیرنویس SRT: بعد از پیاده‌سازی فایل، زیرنویس زمان‌دار می‌سازد. 🕘 تاریخچه: متن‌های قبلی با جست‌وجو؛ ضربه بارگذاری، نگه‌داشتن حذف.\n\n" +
                     "زبان را از بالای صفحه بین فارسی و English عوض کن؛ مدل هر دو زبان داخل برنامه است.\n\n" +
                     "همه‌چیز آفلاین و روی خود گوشی است؛ برنامه مجوز اینترنت ندارد."
             )
@@ -617,6 +788,17 @@ class MainActivity : Activity() {
                     toast("متن زنده روشن شد؛ برو سراغ ویدیو یا پادکست. برای بستن نوار متن را نگه دار.")
                 } else {
                     toast("اجازه ضبط صدای گوشی داده نشد")
+                }
+            }
+            8 -> if (resultCode == RESULT_OK) {
+                val uri = data?.data ?: return
+                try {
+                    contentResolver.openOutputStream(uri)?.use {
+                        it.write(pendingSrt.toByteArray(Charsets.UTF_8))
+                    }
+                    toast("زیرنویس ذخیره شد ✅")
+                } catch (e: Exception) {
+                    toast("خطا در ذخیره زیرنویس: ${e.message}")
                 }
             }
             6 -> if (resultCode == RESULT_OK) {
