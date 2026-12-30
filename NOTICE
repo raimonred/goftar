@@ -14,3 +14,8 @@ This product includes software developed by third parties:
 
 tinyasr models were trained primarily on YODAS v3 (ESPnet, CC BY 3.0);
 see the tinyasr model card for per-source attribution.
+
+- JAAD (Java Advanced Audio Decoder), AAC decoder sources under
+  app/src/main/java/net/sourceforge/jaad/
+  https://jaadec.sourceforge.net/
+  Released into the public domain by its original author.

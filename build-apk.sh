@@ -25,13 +25,20 @@ echo "==> Linking APK"
   --manifest "$PROJECT_DIR/app/src/main/AndroidManifest.xml" \
   --min-sdk-version 29 \
   --target-sdk-version 34 \
-  --version-code 5 \
-  --version-name 1.3.1 \
+  --version-code 15 \
+  --version-name 1.3 \
   "$OUT_DIR/compiled.zip"
+
+echo "==> Compiling Java (bundled JAAD AAC decoder, public domain)"
+mkdir -p "$OUT_DIR/java-classes"
+find "$PROJECT_DIR/app/src/main/java/net" -name '*.java' > "$OUT_DIR/java-sources.txt"
+"$JAVA_HOME/bin/javac" -nowarn -source 17 -target 17 \
+  -d "$OUT_DIR/java-classes" @"$OUT_DIR/java-sources.txt"
+"$JAVA_HOME/bin/jar" --create --file "$OUT_DIR/jaad.jar" -C "$OUT_DIR/java-classes" .
 
 echo "==> Compiling Kotlin"
 "$KOTLINC" \
-  -classpath "$ANDROID_JAR" \
+  -classpath "$ANDROID_JAR:$OUT_DIR/jaad.jar" \
   -jvm-target 17 \
   -include-runtime \
   -d "$OUT_DIR/classes.jar" \
@@ -39,7 +46,7 @@ echo "==> Compiling Kotlin"
 
 echo "==> Dexing"
 mkdir -p "$OUT_DIR/dex"
-"$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --min-api 26 --output "$OUT_DIR/dex" "$OUT_DIR/classes.jar"
+"$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --min-api 26 --output "$OUT_DIR/dex" "$OUT_DIR/classes.jar" "$OUT_DIR/jaad.jar"
 
 echo "==> Packaging"
 python3 - "$OUT_DIR/unsigned.apk" "$OUT_DIR/dex/classes.dex" "$PROJECT_DIR" <<'PY'

@@ -35,6 +35,12 @@ import kotlin.math.max
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 private val BG = 0xFF0A1626.toInt()
 private val CARD = 0xFF12263F.toInt()
@@ -154,7 +160,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleBox.addView(label("🎙 گفتار", 26f, TEAL, bold = true))
-        titleBox.addView(label("نسخه ۱٫۳٫۱ • تبدیل گفتار به متن، آفلاین", 13f, MUTED))
+        titleBox.addView(label("نسخه ۱٫۳ • تبدیل گفتار به متن، آفلاین", 13f, MUTED))
         header.addView(titleBox)
         langButton = Button(this).apply {
             textSize = 15f
@@ -242,7 +248,6 @@ class MainActivity : Activity() {
             setOnClickListener { startBubbleFlow() }
         })
         root.addView(overlayRow)
-        root.addView(ownerBlock())
         val linksRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -438,35 +443,209 @@ class MainActivity : Activity() {
         setStatus("در حال آماده‌سازی مدل گفتار…")
         Thread {
             var file = 0L
+            var models = 0L
+            // Shared pipeline state for the watchdog / diagnostics.
+            val stage = AtomicReference("آماده‌سازی مدل")
+            val lastDecodeMs = AtomicLong(System.currentTimeMillis())
+            val lastModelMs = AtomicLong(System.currentTimeMillis())
+            val decodePercent = AtomicInteger(0)
+            val modelSeconds = AtomicLong(0)
+            val pipelineDone = AtomicBoolean(false)
             try {
-                val models = AsrEngine.ensureLoaded(this)
-                file = TinyAsr.fileNew(models, Prefs.lang(this))
-                if (file == 0L) throw IllegalStateException(TinyAsr.lastError())
-                val words = mutableListOf<Word>()
-                fun drain() {
-                    while (true) {
-                        val json = TinyAsr.fileNext(file) ?: break
-                        words.addAll(parseWordsJson(json))
+                models = AsrEngine.ensureLoaded(this)
+                // File transcription is not latency-sensitive: give the
+                // model more threads than live dictation, restore after.
+                TinyAsr.setThreads(models, 4)
+                // One full transcription attempt with one decoder.
+                // Decode and model run on separate threads joined by a
+                // bounded queue (~32 s of PCM); progress follows the
+                // decoded position while the model works through it.
+                // A decoder stall throws DecoderStalledException and
+                // the whole attempt (fresh model file, fresh decode
+                // from sample 0) is retried with the other decoder —
+                // never a mid-stream switch, never duplicated text.
+                fun runAttempt(preferSoftware: Boolean): List<Word> {
+                    val attemptFile = TinyAsr.fileNew(models, Prefs.lang(this))
+                    if (attemptFile == 0L) throw IllegalStateException(TinyAsr.lastError())
+                    try {
+                        val words = mutableListOf<Word>()
+                        fun drain() {
+                            while (true) {
+                                val json = TinyAsr.fileNext(attemptFile) ?: break
+                                words.addAll(parseWordsJson(json))
+                            }
+                        }
+                        val queue = ArrayBlockingQueue<FloatArray>(32)
+                        val poison = FloatArray(0)
+                        val decodeError = AtomicReference<Throwable?>(null)
+                        val attemptAborted = AtomicBoolean(false)
+                        val attemptDone = AtomicBoolean(false)
+                        stage.set("دیکد")
+                        val decodeThread = Thread {
+                            try {
+                                stage.set("دیکد")
+                                decodeTo16kMono(
+                                    this, uri,
+                                    cancelled = { fileCancelled },
+                                    onProgress = { p ->
+                                        lastDecodeMs.set(System.currentTimeMillis())
+                                        decodePercent.set((p * 100).toInt())
+                                        runOnUiThread {
+                                            progress.progress = decodePercent.get()
+                                            setStatus(
+                                                "در حال پیاده‌سازی فایل… ${decodePercent.get()}٪" +
+                                                    " (مدل: ${modelSeconds.get()} ثانیه)"
+                                            )
+                                        }
+                                    },
+                                    onChunk = { pcm ->
+                                        // Bounded queue: block (with
+                                        // cancellation checks) only when
+                                        // the model is >32 s behind.
+                                        while (!queue.offer(pcm, 500, TimeUnit.MILLISECONDS)) {
+                                            if (fileCancelled || attemptAborted.get()) {
+                                                throw InterruptedException("cancelled")
+                                            }
+                                            lastDecodeMs.set(System.currentTimeMillis())
+                                        }
+                                    },
+                                    preferSoftwareDecoder = preferSoftware
+                                )
+                            } catch (t: Throwable) {
+                                decodeError.set(t)
+                            } finally {
+                                // Wake the model thread, unless the
+                                // attempt is already being torn down.
+                                while (!queue.offer(poison, 500, TimeUnit.MILLISECONDS)) {
+                                    if (fileCancelled || attemptAborted.get()) break
+                                }
+                            }
+                        }
+                        decodeThread.isDaemon = true
+                        decodeThread.start()
+
+                        // Watchdog: if neither decode nor model advanced
+                        // for 30 s, say which stage is stuck instead of
+                        // spinning silently. (The 15 s decode watchdog
+                        // inside decodeTo16kMono triggers the retry.)
+                        val watchdog = Thread {
+                            var reported = false
+                            while (!attemptDone.get()) {
+                                Thread.sleep(5_000)
+                                if (attemptDone.get()) break
+                                val now = System.currentTimeMillis()
+                                val stalledFor = now - maxOf(lastDecodeMs.get(), lastModelMs.get())
+                                if (stalledFor > 30_000 && !reported) {
+                                    reported = true
+                                    val where = if (queue.isEmpty()) "دیکد" else "مدل"
+                                    setStatus(
+                                        "پیاده‌سازی کند شده: ۳۰ ثانیه پیشرفتی نبود " +
+                                            "(مرحله: $where، دیکد: ${decodePercent.get()}٪، " +
+                                            "مدل: ${modelSeconds.get()} ثانیه). هنوز ادامه دارد…"
+                                    )
+                                } else if (stalledFor <= 30_000) {
+                                    reported = false
+                                }
+                            }
+                        }
+                        watchdog.isDaemon = true
+                        watchdog.start()
+
+                        try {
+                            stage.set("مدل")
+                            var slicesSinceDrain = 0
+                            while (true) {
+                                if (fileCancelled) throw InterruptedException("cancelled")
+                                // A stalled decoder aborts the attempt
+                                // at once; queued audio is discarded
+                                // and the retry starts from zero.
+                                decodeError.get()?.let {
+                                    if (it is DecoderStalledException) throw it
+                                }
+                                val pcm = queue.poll(1, TimeUnit.SECONDS)
+                                if (pcm == null) {
+                                    decodeError.get()?.let { throw it }
+                                    if (!decodeThread.isAlive && queue.isEmpty()) break
+                                    continue
+                                }
+                                if (pcm === poison) break
+                                // Small slices (0.1 s) keep each native
+                                // call short; drain every ~0.5 s.
+                                var off = 0
+                                while (off < pcm.size) {
+                                    val n = minOf(1600, pcm.size - off)
+                                    try {
+                                        TinyAsr.filePush(attemptFile, pcm.copyOfRange(off, minOf(pcm.size, off + n)))
+                                    } catch (e: Exception) {
+                                        throw IllegalStateException(
+                                            "خطا در filePush مدل: ${e.javaClass.simpleName}: ${e.message}", e
+                                        )
+                                    }
+                                    off += n
+                                    if (++slicesSinceDrain >= 5) {
+                                        slicesSinceDrain = 0
+                                        drain()
+                                    }
+                                }
+                                modelSeconds.addAndGet((pcm.size / 16000).toLong())
+                                lastModelMs.set(System.currentTimeMillis())
+                            }
+                            decodeThread.join(5_000)
+                            decodeError.get()?.let { throw it }
+                            if (fileCancelled) throw InterruptedException("cancelled")
+                            stage.set("پایان مدل")
+                            TinyAsr.fileFinish(attemptFile)
+                            drain()
+                            return words
+                        } finally {
+                            attemptAborted.set(true)
+                            attemptDone.set(true)
+                            decodeThread.join(2_000)
+                        }
+                    } finally {
+                        TinyAsr.fileFree(attemptFile)
                     }
                 }
-                decodeTo16kMono(
-                    this, uri,
-                    cancelled = { fileCancelled },
-                    onProgress = { p ->
-                        runOnUiThread {
-                            progress.progress = (p * 100).toInt()
-                            setStatus("در حال پیاده‌سازی فایل… ${(p * 100).toInt()}٪")
+
+                // Default/hardware decoder first (the software AAC
+                // decoder stalls on this phone); if it stalls, retry
+                // the whole file with the software decoder, and the
+                // reverse order would apply the same way. Only if
+                // both stall is a final, clear error shown.
+                var words: List<Word>? = null
+                var firstStall: DecoderStalledException? = null
+                // AAC goes through the bundled JAAD decoder on the
+                // first attempt; the retry is the phone's MediaCodec.
+                val attempts = listOf(false, true)
+                for ((index, preferSoftware) in attempts.withIndex()) {
+                    try {
+                        words = runAttempt(preferSoftware)
+                        break
+                    } catch (e: DecoderStalledException) {
+                        if (fileCancelled) throw InterruptedException("cancelled")
+                        if (index < attempts.lastIndex) {
+                            firstStall = e
+                            decodePercent.set(0)
+                            modelSeconds.set(0)
+                            lastDecodeMs.set(System.currentTimeMillis())
+                            lastModelMs.set(System.currentTimeMillis())
+                            runOnUiThread {
+                                progress.progress = 0
+                                setStatus("دیکدر قفل کرد؛ تلاش دوباره با مسیر دیگر…")
+                            }
+                        } else {
+                            throw IllegalStateException(
+                                "دیکدر داخلی و دیکدر گوشی برای این فایل قفل کردند و پیاده‌سازی انجام نشد. " +
+                                    "دیکدر اول: ${firstStall?.message} — دیکدر دوم: ${e.message}",
+                                e
+                            )
                         }
-                    },
-                    onChunk = { pcm ->
-                        TinyAsr.filePush(file, pcm)
-                        drain()
                     }
-                )
-                TinyAsr.fileFinish(file)
-                drain()
-                lastCues = words
-                val rawText = LiveText.joinWords(words.map { it.text })
+                }
+                val finalWords = words
+                    ?: throw IllegalStateException("پیاده‌سازی فایل انجام نشد")
+                lastCues = finalWords
+                val rawText = LiveText.joinWords(finalWords.map { it.text })
                 val text = if (Prefs.lang(this) == "fa") FaText.polish(rawText) else rawText
                 if (text.isNotBlank()) History.add(this, "فایل", text)
                 runOnUiThread {
@@ -480,12 +659,32 @@ class MainActivity : Activity() {
             } catch (e: InterruptedException) {
                 setStatus("پیاده‌سازی متوقف شد.")
             } catch (e: Exception) {
+                // Show exactly where it failed: exception class, message
+                // and the first stack frames (method + line), so a bug
+                // report screenshot pinpoints the failing call.
+                val detail = buildString {
+                    append("مرحله ").append(stage.get()).append(" — ")
+                        .append(e.javaClass.simpleName).append(": ").append(e.message)
+                    var cause: Throwable? = e.cause
+                    while (cause != null) {
+                        append(" ← ").append(cause.javaClass.simpleName)
+                            .append(": ").append(cause.message)
+                        cause = cause.cause
+                    }
+                    e.stackTrace.take(4).forEach { f ->
+                        append("\n").append(f.className.substringAfterLast('.'))
+                            .append('.').append(f.methodName)
+                            .append(':').append(f.lineNumber)
+                    }
+                }
                 runOnUiThread {
-                    setStatus("خطا: ${e.message}")
-                    toast("خطا در پیاده‌سازی فایل: ${e.message}")
+                    setStatus("خطا: $detail")
+                    toast("خطا در پیاده‌سازی فایل: ${e.javaClass.simpleName}: ${e.message}")
                 }
             } finally {
+                pipelineDone.set(true)
                 if (file != 0L) TinyAsr.fileFree(file)
+                if (models != 0L) TinyAsr.setThreads(models, 2)
                 AsrEngine.release()
                 fileBusy = false
                 runOnUiThread { progress.visibility = View.GONE }
@@ -733,7 +932,7 @@ class MainActivity : Activity() {
             "گفتار، تبدیل گفتار فارسی و انگلیسی به متن است؛ کاملاً آفلاین و روی خود گوشی، بدون نیاز به اینترنت و بدون ارسال صدا به هیچ سروری.",
             15f, Color.WHITE
         ).apply { setPadding(0, 0, 0, dp(10)) })
-        box.addView(label("نسخه ۱٫۳٫۱", 14f, MUTED).apply {
+        box.addView(label("نسخه ۱٫۳", 14f, MUTED).apply {
             setPadding(0, 0, 0, dp(6))
         })
         box.addView(ownerBlock())

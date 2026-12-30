@@ -9,8 +9,8 @@ android {
         applicationId = "ir.ammar.goftar"
         minSdk = 29
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.3.1"
+        versionCode = 15
+        versionName = "1.3"
         ndk { abiFilters += "arm64-v8a" }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
