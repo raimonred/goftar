@@ -6,11 +6,13 @@
 
 <p align="center">
 <a href="../../releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/raimonred/goftar?label=release"></a>
-<a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+<a href="LICENSE"><img alt="Code license: Apache-2.0 (app code only; bundled models and components have their own licenses)" title="Apache-2.0 applies to the app code only — bundled models and components have their own licenses, see the Credits & license section" src="https://img.shields.io/badge/code_license-Apache--2.0-blue"></a>
 <img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-green">
 <img alt="arm64" src="https://img.shields.io/badge/arch-arm64-lightgrey">
 <img alt="Offline" src="https://img.shields.io/badge/offline-100%25-purple">
 </p>
+
+<p align="center"><sub>نشان Apache-2.0 فقط مربوط به کد اصلی برنامه است؛ مدل‌ها و اجزای همراه APK مجوزهای خودشان را دارند (بخش «اعتبار و مجوز» در پایین). · The Apache-2.0 badge covers the app code only; bundled models and components have their own licenses (see Credits &amp; license below).</sub></p>
 
 
 ### گفتار فارسی، کاملاً آفلاین روی گوشی شما
@@ -147,11 +149,11 @@ export KOTLINC=/path/to/kotlinc/bin/kotlinc   # یا kotlinc در PATH
 - کتابخانه و مدل [tinyasr](https://github.com/dkaraush/tinyasr) و مدل‌های [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) — Apache License 2.0
 - [Silero VAD](https://github.com/snakers4/silero-vad) — MIT
 - موتور متن‌به‌گفتار [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — Apache License 2.0
-- صدای مرد Piper `fa_IR-ganji_adabi-medium` — CC0؛ صدای زن Mimic3 `fa-haaniye_low`
-- داده تلفظ [eSpeak NG](https://github.com/espeak-ng/espeak-ng) — GPL-3.0-or-later
-- جزئیات کامل در فایل [NOTICE](NOTICE)
+- صدای مرد Piper `fa_IR-ganji_adabi-medium` — دیتاست آن CC0 اعلام شده است؛ صدای زن Mimic3 `fa-haaniye_low` — CC0 طبق [فایل LICENSE اختصاصی صدا](https://github.com/MycroftAI/mimic3-voices/blob/b239a9084e21fbaa7ac78ea6e31f5de1c31c8f42/voices/fa/haaniye_low/LICENSE) (تبدیل و int8 توسط sherpa-onnx)
+- [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (کد و داده تلفظ؛ کد آن به‌صورت استاتیک داخل `libsherpa-onnx-jni.so` لینک شده است) — GPL-3.0-or-later؛ متن کامل مجوز در [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt) و سورس متناظر دقیق: [csukuangfj/espeak-ng در commit ed530aa](https://github.com/csukuangfj/espeak-ng/tree/ed530aa113046142eb5115cf2fc9157854d0ffe1) و [sherpa-onnx نسخه ۱٫۱۳٫۸](https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8)
+- جزئیات کامل در فایل [NOTICE](NOTICE) و متن کامل مجوزهای اجزای همراه در پوشه [LICENSES](LICENSES/)
 
-کد این برنامه تحت [Apache License 2.0](LICENSE) منتشر می‌شود. توجه: مدل شنوا و داده eSpeak NG تحت GPL-3.0-or-later هستند؛ برای توزیع عمومی به شرایط آن‌ها توجه کنید.
+کد این برنامه تحت [Apache License 2.0](LICENSE) منتشر می‌شود. توجه: مدل شنوا و eSpeak NG (کد و داده) تحت GPL-3.0-or-later هستند؛ متن کامل GPL-3.0 در [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt) آمده و لینک سورس متناظر آن‌ها در بالا و در فایل NOTICE ثبت شده است.
 
 ## حمایت
 
@@ -289,11 +291,11 @@ See [Releases](../../releases) for the full notes of each version.
 - [tinyasr](https://github.com/dkaraush/tinyasr) library and [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) models — Apache License 2.0
 - [Silero VAD](https://github.com/snakers4/silero-vad) — MIT
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) TTS engine — Apache License 2.0
-- Male Piper voice `fa_IR-ganji_adabi-medium` — CC0; female Mimic3 voice `fa-haaniye_low`
-- [eSpeak NG](https://github.com/espeak-ng/espeak-ng) phoneme data — GPL-3.0-or-later
-- Full details in [NOTICE](NOTICE)
+- Male Piper voice `fa_IR-ganji_adabi-medium` — its dataset is declared CC0; female Mimic3 voice `fa-haaniye_low` — CC0 per the [voice's own LICENSE file](https://github.com/MycroftAI/mimic3-voices/blob/b239a9084e21fbaa7ac78ea6e31f5de1c31c8f42/voices/fa/haaniye_low/LICENSE) (converted and int8-quantized by sherpa-onnx)
+- [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (code and phoneme data; its code is statically linked into `libsherpa-onnx-jni.so`) — GPL-3.0-or-later; full license text in [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt), exact corresponding source: [csukuangfj/espeak-ng at commit ed530aa](https://github.com/csukuangfj/espeak-ng/tree/ed530aa113046142eb5115cf2fc9157854d0ffe1) and [sherpa-onnx v1.13.8](https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8)
+- Full details in [NOTICE](NOTICE); full license texts of bundled components are in [LICENSES/](LICENSES/)
 
-This app's code is released under the [Apache License 2.0](LICENSE). Note: the Shenava model and eSpeak NG data are GPL-3.0-or-later; keep their terms in mind for public distribution.
+This app's code is released under the [Apache License 2.0](LICENSE). Note: the Shenava model and eSpeak NG (code and data) are GPL-3.0-or-later; the full GPL-3.0 text is in [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt) and links to their corresponding source are above and in NOTICE.
 
 ## Support
 
