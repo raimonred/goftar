@@ -4,6 +4,8 @@
 
 ### گفتار فارسی، کاملاً آفلاین روی گوشی شما
 
+![گفتار نسخه ۱٫۴](docs/images/goftar-v1.4-banner.svg)
+
 **گفتار** یک برنامه اندرویدی متن‌باز برای تبدیل گفتار فارسی و انگلیسی به متن و خواندن متن فارسی است؛ همه‌چیز روی خود گوشی انجام می‌شود. بدون اینترنت، بدون حساب کاربری و بدون ارسال صدا یا متن به هیچ سروری.
 
 > 🔒 **حریم خصوصی در طراحی:** برنامه مجوز اینترنت ندارد؛ صدای شما از گوشی بیرون نمی‌رود.
@@ -22,6 +24,12 @@
 - 🎬 **خروجی زیرنویس SRT** از گفتار فایل صوتی و ویدیو
 - 📺 **متن زنده روی برنامه‌های دیگر** و تایپ شناور در همه برنامه‌ها
 - 🔒 **کاملاً آفلاین**؛ بدون اینترنت و بدون سرور
+
+## تصاویر برنامه
+
+| دیکته با مدل شنوا | متن‌به‌گفتار فارسی | زیرنویس SRT | متن زنده و تایپ شناور |
+|---|---|---|---|
+| <img src="docs/images/01-home-dictation-shenava.svg" width="220" alt="دیکته با مدل شنوا"> | <img src="docs/images/02-text-to-speech.svg" width="220" alt="متن‌به‌گفتار فارسی"> | <img src="docs/images/03-srt-subtitle.svg" width="220" alt="زیرنویس SRT"> | <img src="docs/images/04-live-captions-floating.svg" width="220" alt="متن زنده و تایپ شناور"> |
 
 ## امکانات
 
@@ -147,6 +155,12 @@ export KOTLINC=/path/to/kotlinc/bin/kotlinc   # یا kotlinc در PATH
 - 🎬 **SRT subtitle export** from audio and video files
 - 📺 **Live captions over other apps** and floating dictation everywhere
 - 🔒 **Fully offline**; no internet, no server
+
+## Screenshots
+
+| Dictation with Shenava | Persian text-to-speech | SRT subtitles | Live captions & floating typing |
+|---|---|---|---|
+| <img src="docs/images/01-home-dictation-shenava.svg" width="220" alt="Dictation with Shenava"> | <img src="docs/images/02-text-to-speech.svg" width="220" alt="Persian text-to-speech"> | <img src="docs/images/03-srt-subtitle.svg" width="220" alt="SRT subtitles"> | <img src="docs/images/04-live-captions-floating.svg" width="220" alt="Live captions and floating typing"> |
 
 ## Features
 
