@@ -3,6 +3,12 @@ Copyright 2026 Ammar
 
 This product includes software developed by third parties:
 
+- Shenava-Rizeh v1.6 Persian speech model (shenava-rizeh-v1.6.tzf)
+  https://huggingface.co/Reza2kn/Shenava-Rizeh-v1.6
+  Licensed under the GNU General Public License, version 3 or later
+  (GPL-3.0-or-later). It is a fine-tune of the tinyasr models; see its
+  model card for training-data attribution.
+
 - tinyasr library and the en-fa speech model
   https://github.com/dkaraush/tinyasr
   https://huggingface.co/TelegramMessenger/TinyASR
@@ -19,3 +25,25 @@ see the tinyasr model card for per-source attribution.
   app/src/main/java/net/sourceforge/jaad/
   https://jaadec.sourceforge.net/
   Released into the public domain by its original author.
+
+- sherpa-onnx (offline TTS runtime, libsherpa-onnx-jni.so + Kotlin API)
+  https://github.com/k2-fsa/sherpa-onnx
+  Licensed under the Apache License, Version 2.0.
+  Bundles ONNX Runtime (MIT License, Microsoft).
+
+- Piper Persian voice fa_IR-ganji_adabi-medium (male TTS voice, int8)
+  https://huggingface.co/rhasspy/piper-voices
+  Dataset: https://tts.datacula.com/ — Licensed under CC0.
+
+- Mimic3 Persian voice fa-haaniye_low (female TTS voice, int8-quantized here)
+  https://github.com/MycroftAI/mimic3-voices/tree/master/voices/fa/haaniye_low
+  Converted for sherpa-onnx by the sherpa-onnx project (tts-models release).
+
+- eSpeak NG Persian phoneme data (espeak-ng-data, pruned to fa + en)
+  https://github.com/espeak-ng/espeak-ng
+  Licensed under the GNU General Public License, version 3 or later
+  (GPL-3.0-or-later).
+
+- Vazirmatn font (vazirmatn-bold.ttf, vazirmatn-extrabold.ttf)
+  https://github.com/rastikerdar/vazirmatn
+  Licensed under the SIL Open Font License, Version 1.1.

@@ -2,9 +2,18 @@
 
 # گفتار | Goftar
 
-### گفتار فارسی، کاملاً آفلاین روی گوشی شما
+<p align="center"><img src="docs/images/goftar-v1.4-banner.svg" alt="گفتار | Goftar" width="100%"></p>
 
-![گفتار نسخه ۱٫۴](docs/images/goftar-v1.4-banner.svg)
+<p align="center">
+<a href="../../releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/raimonred/goftar?label=release"></a>
+<a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+<img alt="Android 10+" src="https://img.shields.io/badge/Android-10%2B-green">
+<img alt="arm64" src="https://img.shields.io/badge/arch-arm64-lightgrey">
+<img alt="Offline" src="https://img.shields.io/badge/offline-100%25-purple">
+</p>
+
+
+### گفتار فارسی، کاملاً آفلاین روی گوشی شما
 
 **گفتار** یک برنامه اندرویدی متن‌باز برای تبدیل گفتار فارسی و انگلیسی به متن و خواندن متن فارسی است؛ همه‌چیز روی خود گوشی انجام می‌شود. بدون اینترنت، بدون حساب کاربری و بدون ارسال صدا یا متن به هیچ سروری.
 
@@ -24,12 +33,6 @@
 - 🎬 **خروجی زیرنویس SRT** از گفتار فایل صوتی و ویدیو
 - 📺 **متن زنده روی برنامه‌های دیگر** و تایپ شناور در همه برنامه‌ها
 - 🔒 **کاملاً آفلاین**؛ بدون اینترنت و بدون سرور
-
-## تصاویر برنامه
-
-| دیکته با مدل شنوا | متن‌به‌گفتار فارسی | زیرنویس SRT | متن زنده و تایپ شناور |
-|---|---|---|---|
-| <img src="docs/images/01-home-dictation-shenava.svg" width="220" alt="دیکته با مدل شنوا"> | <img src="docs/images/02-text-to-speech.svg" width="220" alt="متن‌به‌گفتار فارسی"> | <img src="docs/images/03-srt-subtitle.svg" width="220" alt="زیرنویس SRT"> | <img src="docs/images/04-live-captions-floating.svg" width="220" alt="متن زنده و تایپ شناور"> |
 
 ## امکانات
 
@@ -59,6 +62,15 @@
 
 - زیرنویس زنده روی ویدیو، پادکست و پیام صوتی برنامه‌های دیگر (بعضی برنامه‌ها اجازه برداشتن صدا نمی‌دهند).
 - **تایپ شناور:** دکمه میکروفون شناور در همه برنامه‌ها؛ درج خودکار متن با دستیار دسترس‌پذیری «گفتار» یا کپی در کلیپ‌بورد.
+
+
+## تصاویر معرفی
+
+> این تصاویر، گرافیک معرفی بر اساس رابط واقعی نسخه ۱٫۴ هستند، نه اسکرین‌شات مستقیم از گوشی.
+
+| دیکته و مدل شنوا | متن‌به‌گفتار فارسی | خروجی زیرنویس SRT | متن زنده و تایپ شناور |
+|---|---|---|---|
+| <img src="docs/images/01-home-dictation-shenava.svg" width="180"> | <img src="docs/images/02-text-to-speech.svg" width="180"> | <img src="docs/images/03-srt-subtitle.svg" width="180"> | <img src="docs/images/04-live-captions-floating.svg" width="180"> |
 
 ## نصب
 
@@ -101,6 +113,25 @@ export KOTLINC=/path/to/kotlinc/bin/kotlinc   # یا kotlinc در PATH
 ```
 
 پروژه Gradle هم دارد (`settings.gradle.kts` / `app/build.gradle.kts`) و با Android Studio باز می‌شود.
+
+
+## پرسش‌های پرتکرار و رفع اشکال
+
+**چرا حجم برنامه حدود ۱۱۳ مگابایت است؟** دو مدل تشخیص گفتار، دو صدای فارسی و موتور متن‌به‌گفتار داخل خود برنامه‌اند تا بدون اینترنت و بدون دانلود جدا کار کند.
+
+**چرا روی گوشی من نصب نمی‌شود؟** اندروید ۱۰ به بالا و پردازنده arm64 لازم است؛ روی پردازنده‌های ۳۲بیتی و شبیه‌ساز x86 اجرا نمی‌شود.
+
+**Play Protect هشدار می‌دهد.** برنامه امضای دیباگ دارد و از فروشگاه رسمی منتشر نشده است؛ «اسکن» یا «نصب به هر حال» را بزنید و Play Protect را خاموش نکنید. برای اطمینان، SHA-256 فایل را با مقدار درج‌شده در صفحه همان Release مقایسه کنید.
+
+**متن زنده روی بعضی برنامه‌ها کار نمی‌کند.** بعضی برنامه‌ها اجازه برداشتن صدای خروجی را نمی‌دهند؛ این محدودیت اندروید و همان برنامه است.
+
+**صدا یا متنم به سرور می‌رود؟** نه. برنامه مجوز اینترنت ندارد و همه پردازش روی گوشی انجام می‌شود.
+
+**دقت تشخیص چقدر است؟** به کیفیت صدا، لهجه و نویز بستگی دارد؛ مدل شنوا برای فارسی دقیق‌تر است، ولی هیچ مدلی بی‌خطا نیست. متن مهم را قبل از استفاده بازبینی کنید.
+
+## مشارکت
+
+گزارش باگ، پیشنهاد قابلیت و بهبود ترجمه خوش‌آمد است؛ راهنما در [CONTRIBUTING.md](CONTRIBUTING.md) و قالب‌های Issue در دسترس است. تاریخچه تغییرات در [CHANGELOG.md](CHANGELOG.md) ثبت می‌شود.
 
 ## تاریخچه نسخه‌ها
 
@@ -155,12 +186,6 @@ export KOTLINC=/path/to/kotlinc/bin/kotlinc   # یا kotlinc در PATH
 - 🎬 **SRT subtitle export** from audio and video files
 - 📺 **Live captions over other apps** and floating dictation everywhere
 - 🔒 **Fully offline**; no internet, no server
-
-## Screenshots
-
-| Dictation with Shenava | Persian text-to-speech | SRT subtitles | Live captions & floating typing |
-|---|---|---|---|
-| <img src="docs/images/01-home-dictation-shenava.svg" width="220" alt="Dictation with Shenava"> | <img src="docs/images/02-text-to-speech.svg" width="220" alt="Persian text-to-speech"> | <img src="docs/images/03-srt-subtitle.svg" width="220" alt="SRT subtitles"> | <img src="docs/images/04-live-captions-floating.svg" width="220" alt="Live captions and floating typing"> |
 
 ## Features
 
@@ -232,6 +257,23 @@ export KOTLINC=/path/to/kotlinc/bin/kotlinc   # or kotlinc on PATH
 ```
 
 A Gradle project (`settings.gradle.kts` / `app/build.gradle.kts`) is included for Android Studio.
+
+
+## FAQ & troubleshooting
+
+**Why is the app about 113 MB?** Two speech-recognition models, two Persian voices and the TTS engine are bundled so it works offline with no separate downloads.
+
+**Why won't it install on my phone?** Android 10+ and an arm64 processor are required; 32-bit and x86 emulators are not supported.
+
+**Play Protect warns me.** The APK is debug-signed and not distributed through an official store; choose scan / install anyway and do not disable Play Protect. Compare the file's SHA-256 with the value on the Release page.
+
+**Live captions don't work over some apps.** Some apps block audio capture; that is an Android/app limitation.
+
+**Does my voice leave the phone?** No. The app has no internet permission and all processing is on-device.
+
+## Contributing
+
+Bug reports, feature requests and translation improvements are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) and the issue templates. Changes are recorded in [CHANGELOG.md](CHANGELOG.md).
 
 ## Version history
 
